@@ -6,11 +6,11 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-DEFAULT_ORDER = ("gemini", "groq", "openrouter", "cloudflare")
-REVIEW_ORDER = ("groq", "openrouter", "cloudflare", "gemini")
-DEFAULT_MODELS = {"gemini": "gemini-3.5-flash-lite", "groq": "openai/gpt-oss-20b", "openrouter": "openrouter/free", "cloudflare": ""}
+DEFAULT_ORDER = ("inferway", "gemini", "groq", "openrouter", "cloudflare")
+REVIEW_ORDER = ("groq", "openrouter", "cloudflare", "gemini", "inferway")
+DEFAULT_MODELS = {"inferway": "inferway/qwen3.8-27b-uncensored", "gemini": "gemini-3.5-flash-lite", "groq": "openai/gpt-oss-20b", "openrouter": "openrouter/free", "cloudflare": ""}
 RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
-KEY_NAMES = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY", "cloudflare": "CLOUDFLARE_API_TOKEN"}
+KEY_NAMES = {"inferway": "INFERWAY_API_KEY", "gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY", "cloudflare": "CLOUDFLARE_API_TOKEN"}
 
 class ProviderError(RuntimeError):
     def __init__(self, provider, message, status=None, retryable=False):
@@ -54,7 +54,10 @@ def extract_text(provider, payload):
     raise ProviderError(provider, "provider returned empty or missing generated text")
 
 def _openai_request(provider, prompt, model, env, json_mode):
-    if provider == "groq": url, key = "https://api.groq.com/openai/v1/chat/completions", env["GROQ_API_KEY"]
+    if provider == "inferway":
+        base = env.get("INFERWAY_BASE_URL", "https://api.inferway.ai/v1").strip().rstrip("/")
+        url, key = f"{base}/chat/completions", env["INFERWAY_API_KEY"]
+    elif provider == "groq": url, key = "https://api.groq.com/openai/v1/chat/completions", env["GROQ_API_KEY"]
     elif provider == "openrouter": url, key = "https://openrouter.ai/api/v1/chat/completions", env["OPENROUTER_API_KEY"]
     else:
         account = env["CLOUDFLARE_ACCOUNT_ID"].strip()

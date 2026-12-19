@@ -169,6 +169,9 @@ jobs:
         id: generate
         if: env.SKIP_WORKER != 'true'
         env:
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          INFERWAY_BASE_URL: ${{ vars.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1' }}
+          INFERWAY_MODEL: ${{ vars.INFERWAY_MODEL || 'inferway/qwen3.8-27b-uncensored' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.model || 'gemini-3.5-flash-lite' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -176,11 +179,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ vars.CLOUDFLARE_MODEL }}
-          ENCEP_PROVIDER_ORDER: gemini,groq,openrouter,cloudflare
+          ENCEP_PROVIDER_ORDER: inferway,gemini,groq,openrouter,cloudflare
           USER_TASK: ${{ inputs.task }}
         run: |
           set -euo pipefail
           feedback=""
+          INFERWAY_KEY="$INFERWAY_API_KEY"
           GEMINI_KEY="$GEMINI_API_KEY"
           GROQ_KEY="$GROQ_API_KEY"
           OPENROUTER_KEY="$OPENROUTER_API_KEY"
@@ -188,7 +192,7 @@ jobs:
           CLOUDFLARE_ACCOUNT="$CLOUDFLARE_ACCOUNT_ID"
           rotate_coder_order() {
             local previous="$1"
-            local order="${ENCEP_PROVIDER_ORDER:-gemini,groq,openrouter,cloudflare}"
+            local order="${ENCEP_PROVIDER_ORDER:-inferway,gemini,groq,openrouter,cloudflare}"
             IFS=',' read -ra providers <<< "$order"
             local index=-1
             for i in "${!providers[@]}"; do
@@ -205,19 +209,19 @@ jobs:
             fi
           }
           for attempt in 1 2 3; do
-            export GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
+            export INFERWAY_API_KEY="$INFERWAY_KEY" GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
             export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_KEY" CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT"
             echo "=== AI coding + validation attempt $attempt/3 (order: $ENCEP_PROVIDER_ORDER) ==="
             if ! VALIDATION_FEEDBACK="$feedback" python gemini_runner.py 2>&1 | tee worker-output.log; then
               feedback="$(tail -c 12000 worker-output.log)"
               last_provider="$(grep -E '^(LLM provider|Coder provider)=' worker-output.log | tail -n 1 | sed -E 's/^(LLM provider|Coder provider)=([^ ]+).*/\2/')"
               if [ -n "$last_provider" ]; then rotate_coder_order "$last_provider"; fi
-              export -n GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+              export -n INFERWAY_API_KEY GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
               if [ "$attempt" -eq 3 ]; then echo "Multi-provider generation retry budget exhausted."; exit 1; fi
               continue
             fi
             # Generated source, build tools and test processes must never inherit provider credentials.
-            export -n GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            export -n INFERWAY_API_KEY GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
             git diff --check
             if pnpm lint > validation.log 2>&1; then
               if pnpm typecheck >> validation.log 2>&1; then
@@ -245,6 +249,9 @@ jobs:
         id: review
         if: env.SKIP_WORKER != 'true'
         env:
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          INFERWAY_BASE_URL: ${{ vars.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1' }}
+          INFERWAY_MODEL: ${{ vars.INFERWAY_MODEL || 'inferway/qwen3.8-27b-uncensored' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.model || 'gemini-3.5-flash-lite' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -252,19 +259,20 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ vars.CLOUDFLARE_MODEL }}
-          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini
+          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini,inferway
           ENCEP_CODING_PROVIDER: ${{ steps.generate.outputs.provider }}
           USER_TASK: ${{ steps.generate.outputs.task }}
           WORKER_SUMMARY: ${{ steps.generate.outputs.summary }}
         run: |
           set -euo pipefail
-          GEMINI_KEY="$GEMINI_API_KEY"; GROQ_KEY="$GROQ_API_KEY"; OPENROUTER_KEY="$OPENROUTER_API_KEY"
+          INFERWAY_KEY="$INFERWAY_API_KEY"
+          INFERWAY_KEY="$INFERWAY_API_KEY"; GEMINI_KEY="$GEMINI_API_KEY"; GROQ_KEY="$GROQ_API_KEY"; OPENROUTER_KEY="$OPENROUTER_API_KEY"
           CLOUDFLARE_KEY="$CLOUDFLARE_API_TOKEN"; CLOUDFLARE_ACCOUNT="$CLOUDFLARE_ACCOUNT_ID"
           evidence="$(cat validation.log)"
           export VALIDATION_EVIDENCE="$evidence"
           rotate_coder_order() {
             local previous="$1"
-            local order="${ENCEP_PROVIDER_ORDER:-gemini,groq,openrouter,cloudflare}"
+            local order="${ENCEP_PROVIDER_ORDER:-inferway,gemini,groq,openrouter,cloudflare}"
             IFS=',' read -ra providers <<< "$order"
             local index=-1
             for i in "${!providers[@]}"; do
@@ -281,7 +289,7 @@ jobs:
             fi
           }
           for review_attempt in 1 2 3; do
-            export GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
+            export INFERWAY_API_KEY="$INFERWAY_KEY" GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
             export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_KEY" CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT"
             echo "Independent review + acceptance gate $review_attempt/3"
             if python independent_reviewer.py 2>&1 | tee reviewer-output.log; then
@@ -296,7 +304,7 @@ jobs:
             fi
             echo "Reviewer rejected patch or acceptance evidence; send concrete findings back for repair."
             reviewer_provider="$(grep '^Independent reviewer provider=' reviewer-output.log | tail -n 1 | sed -E 's/.*provider=([^ ]+).*/\1/')"
-            ENCEP_PROVIDER_ORDER="gemini,groq,openrouter,cloudflare"
+            ENCEP_PROVIDER_ORDER="inferway,gemini,groq,openrouter,cloudflare"
             if [ -n "$reviewer_provider" ]; then
               IFS=',' read -ra review_candidates <<< "$ENCEP_PROVIDER_ORDER"
               independent_candidates=()
@@ -311,7 +319,7 @@ jobs:
             rotate_coder_order "$ENCEP_CODING_PROVIDER"
             export ENCEP_CODING_PROVIDER
             # Validation commands must not inherit provider credentials.
-            export -n GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
+            export -n INFERWAY_API_KEY GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID
             git diff --check
             if pnpm lint > validation.log 2>&1 && pnpm typecheck >> validation.log 2>&1 && pnpm build >> validation.log 2>&1 && (cd apps/android && gradle --no-daemon testDebugUnitTest assembleDebug) >> validation.log 2>&1; then
               echo "Reviewer repair validation passed." | tee -a validation.log
@@ -327,6 +335,9 @@ jobs:
       - name: Independent Recovery AI root-cause diagnosis
         if: failure() && env.SKIP_WORKER != 'true'
         env:
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          INFERWAY_BASE_URL: ${{ vars.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1' }}
+          INFERWAY_MODEL: ${{ vars.INFERWAY_MODEL || 'inferway/qwen3.8-27b-uncensored' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.model || 'gemini-3.5-flash-lite' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -334,7 +345,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ vars.CLOUDFLARE_MODEL }}
-          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini
+          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini,inferway
         run: |
           set -euo pipefail
           python -m py_compile recovery_agent.py
@@ -396,6 +407,9 @@ jobs:
         if: env.SKIP_WORKER != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          INFERWAY_BASE_URL: ${{ vars.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1' }}
+          INFERWAY_MODEL: ${{ vars.INFERWAY_MODEL || 'inferway/qwen3.8-27b-uncensored' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.model || 'gemini-3.5-flash-lite' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -403,21 +417,22 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ vars.CLOUDFLARE_MODEL }}
-          ENCEP_PROVIDER_ORDER: gemini,groq,openrouter,cloudflare
-          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini
+          ENCEP_PROVIDER_ORDER: inferway,gemini,groq,openrouter,cloudflare
+          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini,inferway
           ENCEP_CODING_PROVIDER: ${{ steps.generate.outputs.provider }}
           BRANCH: ${{ env.WORK_BRANCH }}
           USER_TASK: ${{ steps.generate.outputs.task }}
           WORKER_SUMMARY: ${{ steps.generate.outputs.summary }}
         run: |
           set -euo pipefail
-          GEMINI_KEY="$GEMINI_API_KEY"; GROQ_KEY="$GROQ_API_KEY"; OPENROUTER_KEY="$OPENROUTER_API_KEY"
+          INFERWAY_KEY="$INFERWAY_API_KEY"
+          INFERWAY_KEY="$INFERWAY_API_KEY"; GEMINI_KEY="$GEMINI_API_KEY"; GROQ_KEY="$GROQ_API_KEY"; OPENROUTER_KEY="$OPENROUTER_API_KEY"
           CLOUDFLARE_KEY="$CLOUDFLARE_API_TOKEN"; CLOUDFLARE_ACCOUNT="$CLOUDFLARE_ACCOUNT_ID"; GITHUB_KEY="$GH_TOKEN"
           pr_number="$(gh pr list --state open --base main --head "$BRANCH" --json number --jq '.[0].number')"
           test -n "$pr_number" && test "$pr_number" != "null"
           rotate_coder_order() {
             local previous="$1"
-            local order="${ENCEP_PROVIDER_ORDER:-gemini,groq,openrouter,cloudflare}"
+            local order="${ENCEP_PROVIDER_ORDER:-inferway,gemini,groq,openrouter,cloudflare}"
             IFS=',' read -ra providers <<< "$order"
             local index=-1
             for i in "${!providers[@]}"; do
@@ -442,7 +457,7 @@ jobs:
             fi
             failures="$(gh pr checks "$pr_number" --json name,state,link 2>&1 || true)"
             if [ "$repair" -eq 3 ]; then
-              export GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
+              export INFERWAY_API_KEY="$INFERWAY_KEY" GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
               export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_KEY" CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT"
               printf '%s\\n' "$failures" > validation.log
               python recovery_agent.py 2>&1 | tee recovery-output.log || true
@@ -450,7 +465,7 @@ jobs:
               exit 1
             fi
             feedback="PR checks failed: $failures. Diagnose root cause from repository code and CI reports; fix the real defect, never bypass/disable tests or checks."
-            export GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
+            export INFERWAY_API_KEY="$INFERWAY_KEY" GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
             export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_KEY" CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT"
             if ! VALIDATION_FEEDBACK="$feedback" USER_TASK="Repair failing CI checks on this worker PR; inspect current code, use a targeted root-cause fix, retain feature and test quality." python gemini_runner.py 2>&1 | tee worker-output.log; then echo "Repair generation failed."; exit 1; fi
             last_provider="$(grep '^Coder provider=' worker-output.log | tail -n 1 | cut -d= -f2 | cut -d' ' -f1)"
@@ -458,7 +473,7 @@ jobs:
             ENCEP_CODING_PROVIDER="$(grep '^Coder provider=' worker-output.log | tail -n 1 | cut -d= -f2 | cut -d' ' -f1)"
             export ENCEP_CODING_PROVIDER
             # Do not expose provider or GitHub credentials to generated-code build/test subprocesses.
-            export -n GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN
+            export -n INFERWAY_API_KEY GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN
             git diff --check
             if pnpm lint > validation.log 2>&1 && pnpm typecheck >> validation.log 2>&1 && pnpm build >> validation.log 2>&1 && (cd apps/android && gradle --no-daemon testDebugUnitTest assembleDebug) >> validation.log 2>&1; then
               echo "Repair validation passed." | tee -a validation.log
@@ -468,10 +483,10 @@ jobs:
             fi
             echo "Re-reviewing the repaired PR patch before any merge."
             export VALIDATION_EVIDENCE="$(cat validation.log)"
-            export GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
+            export INFERWAY_API_KEY="$INFERWAY_KEY" GEMINI_API_KEY="$GEMINI_KEY" GROQ_API_KEY="$GROQ_KEY" OPENROUTER_API_KEY="$OPENROUTER_KEY"
             export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_KEY" CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT"
             python independent_reviewer.py
-            export -n GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN
+            export -n INFERWAY_API_KEY GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID GH_TOKEN
             git add -- apps packages
             git diff --cached --check
             if git diff --cached --quiet; then
@@ -489,6 +504,9 @@ jobs:
       - name: Recovery AI diagnosis for PR-check or repair-review failure
         if: failure() && env.SKIP_WORKER != 'true'
         env:
+          INFERWAY_API_KEY: ${{ secrets.INFERWAY_API_KEY }}
+          INFERWAY_BASE_URL: ${{ vars.INFERWAY_BASE_URL || 'https://api.inferway.ai/v1' }}
+          INFERWAY_MODEL: ${{ vars.INFERWAY_MODEL || 'inferway/qwen3.8-27b-uncensored' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ inputs.model || 'gemini-3.5-flash-lite' }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -496,7 +514,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_MODEL: ${{ vars.CLOUDFLARE_MODEL }}
-          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini
+          ENCEP_REVIEW_PROVIDER_ORDER: groq,openrouter,cloudflare,gemini,inferway
         run: |
           set -euo pipefail
           if python recovery_agent.py 2>&1 | tee recovery-pr-output.log; then
